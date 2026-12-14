@@ -54,41 +54,74 @@ Secrets and hostnames come from environment files. Do not hardcode credentials.
 postgresql://USER:PASSWORD@HOST:PORT/DB_NAME
 ```
 
-## Database
+## Role-Based Statutory Governance & Architecture
 
-Start PostgreSQL with Docker from the repo root:
+The platform provides role-based access control and strict data isolation across India's coalfields:
+
+### Statutory Roles:
+
+1. **Admin (`ADMIN`)**:
+   - **National Oversight**: Full global access across all registered coal mines in India.
+   - **User Management**: Register and manage statutory personnel, assign/reassign mine sites, activate or deactivate accounts.
+   - **National Dashboard Drill-Down**: Toggle between national aggregated metrics and individual mine drill-downs.
+   - **Site Administration**: Register and decommission coal mine operations.
+
+2. **Mine Manager (`MINE_MANAGER`)**:
+   - **Strict Mine Isolation**: Scoped strictly to their designated coal mine. Mismatched access or query tampering returns `403 Forbidden`.
+   - **Mine Workspace**: View mine site operational profiles, live telemetry streams, and shift inspections for their designated pit.
+   - **CAPA Remediation**: Submit test findings, upload evidence, and progress violation lifecycles from `OPEN` to `CAPA_PENDING` and `RESOLVED`.
+
+3. **Mine Inspector (`MINE_INSPECTOR`)**:
+   - **Assigned Field Audits**: Scoped strictly to their assigned coal mine.
+   - **Digital Field Inspections**: Conduct shift audits with DGMS statutory checklists, automated compliance scoring, and violation generation on non-compliant checklist items.
+   - **Manual Sensor Ingestion**: Submit field gas/environmental readings directly evaluated against statutory safe limits.
+   - **Enforcement Notices**: Issue statutory violation notices and verify remediation actions (`VERIFIED`).
+
+---
+
+## Seed Accounts & Test Credentials
+
+| Role | Name | Employee ID | Email / Login | Password | Assigned Mine |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Admin** | Arjun Sharma | `ADM001` | `admin@coalguard.com` / `ADM001` | `admin123` | *Global (All Mines)* |
+| **Mine Manager** | Rohit Verma | `MGR001` | `manager@coalguard.com` / `MGR001` | `manager123` | Jharia Deep Underground (`MINE-JH-01`) |
+| **Mine Inspector** | Vikram Singh | `INS001` | `inspector@coalguard.com` / `INS001` | `inspector123` | Jharia Deep Underground (`MINE-JH-01`) |
+
+*Additional registry employees are pre-seeded in `employee_registry` for signup testing (e.g. Ramesh Chandra `MGR002` / Gevra Opencast, Priya Nair `INS002` / Gevra Opencast).*
+
+---
+
+## Dynamic Compliance Engine & Automated Violations
+
+The backend (`server/src/services/complianceEngine.js`) evaluates sensory readings and digital audits in real-time against statutory database regulations:
+- **Methane ($CH_4$)**: Safe $\le 0.75\%$, Warning $0.75\% - 1.25\%$, Critical Breach $> 1.25\%$ (CMR Regulation 153).
+- **Carbon Monoxide ($CO$)**: Safe $\le 30$ ppm, Warning $30 - 50$ ppm, Critical Breach $> 50$ ppm.
+- **Particulate Dust ($PM10$)**: Safe $\le 100\,\mu\text{g/m}^3$, Critical Breach $> 150\,\mu\text{g/m}^3$ (MoEFCC).
+- **Effluent Discharge pH**: Permissible envelope $6.5 - 8.5$, Critical Breach $< 5.5$ or $> 9.5$ (CPCB).
+- **Automated Violation Generation**: Breach conditions automatically create statutory violation records and penalize the mine's dynamic compliance score.
+
+---
+
+## Running the Platform
+
+### 1. Database & Migrations
 
 ```bash
-cp .env.example .env
 docker compose up -d
-```
-
-Initialize/seed database tables:
-
-```bash
 cd server
 npm run db:init
 ```
 
-## Run
-
-Terminal 1 — API (default http://localhost:4000):
+### 2. Backend Server (Port 4000)
 
 ```bash
 cd server
-cp .env.example .env
-npm install
 npm run dev
 ```
 
-Terminal 2 — UI (default http://localhost:5173):
+### 3. Frontend Client (Port 5173)
 
 ```bash
 cd client
-cp .env.example .env
-npm install
 npm run dev
 ```
-
-- `GET /api/health` — process liveness & database metrics
-- The client home page provides full navigation across governance, compliance audits, violations, and real-time telemetry.

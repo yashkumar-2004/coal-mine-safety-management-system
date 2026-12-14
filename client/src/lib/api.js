@@ -19,13 +19,15 @@ async function request(path, options = {}) {
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.error || `HTTP error ${response.status}: ${response.statusText}`);
+    const err = new Error(errorData.error || `HTTP error ${response.status}: ${response.statusText}`);
+    err.status = response.status;
+    throw err;
   }
 
   return response.json();
 }
 
-// Health check (preserved original function)
+// Health check
 export async function getHealth() {
   const response = await fetch(`${apiBase}/api/health`);
   if (!response.ok) {
@@ -35,26 +37,107 @@ export async function getHealth() {
 }
 
 // Auth APIs
-export async function loginUser(email, password) {
+export async function loginUser(email, password, employeeId) {
   return request("/api/auth/login", {
     method: "POST",
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, employeeId }),
   });
 }
 
-export async function registerUser(userData) {
-  return request("/api/auth/register", {
+export async function signupUser(userData) {
+  return request("/api/auth/signup", {
     method: "POST",
     body: JSON.stringify(userData),
   });
+}
+
+export const registerUser = signupUser;
+
+export async function forgotPassword(email) {
+  return request("/api/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
+export async function resetPassword(email, password, confirmPassword) {
+  return request("/api/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify({ email, password, confirmPassword }),
+  });
+}
+
+export async function logoutUser() {
+  return request("/api/auth/logout", {
+    method: "POST",
+  });
+}
+
+export async function getAuthStatus() {
+  return request("/api/auth/status");
 }
 
 export async function getCurrentUser() {
   return request("/api/auth/me");
 }
 
+// Employee Registry APIs (Admin only)
+export async function getEmployees() {
+  return request("/api/employees");
+}
+
+export async function createEmployee(employeeData) {
+  return request("/api/employees", {
+    method: "POST",
+    body: JSON.stringify(employeeData),
+  });
+}
+
+export async function updateEmployee(id, employeeData) {
+  return request(`/api/employees/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(employeeData),
+  });
+}
+
+export async function updateEmployeeStatus(id, status) {
+  return request(`/api/employees/${id}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+}
+
+export async function deleteEmployee(id) {
+  return request(`/api/employees/${id}`, {
+    method: "DELETE",
+  });
+}
+
+// User Management APIs
 export async function getUsers() {
-  return request("/api/auth/users");
+
+  return request("/api/users");
+}
+
+export async function createUser(userData) {
+  return request("/api/users", {
+    method: "POST",
+    body: JSON.stringify(userData),
+  });
+}
+
+export async function updateUser(id, userData) {
+  return request(`/api/users/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(userData),
+  });
+}
+
+export async function updateUserStatus(id, status) {
+  return request(`/api/users/${id}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
 }
 
 // Mines APIs
@@ -82,6 +165,25 @@ export async function updateMine(id, mineData) {
   return request(`/api/mines/${id}`, {
     method: "PUT",
     body: JSON.stringify(mineData),
+  });
+}
+
+export async function updateMineStatus(id, status) {
+  return request(`/api/mines/${id}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+}
+
+export async function deactivateMine(id) {
+  return request(`/api/mines/${id}/deactivate`, {
+    method: "POST",
+  });
+}
+
+export async function reactivateMine(id) {
+  return request(`/api/mines/${id}/reactivate`, {
+    method: "POST",
   });
 }
 
@@ -209,7 +311,33 @@ export async function simulateTelemetry() {
   });
 }
 
-// Dashboard Analytics
-export async function getDashboardAnalytics() {
-  return request("/api/analytics/dashboard");
+// Dashboard Analytics with optional drill-down
+export async function getDashboardAnalytics(params = {}) {
+  const query = new URLSearchParams();
+  if (params.mine_id) query.append("mine_id", params.mine_id);
+  const qStr = query.toString();
+  return request(`/api/analytics/dashboard${qStr ? `?${qStr}` : ""}`);
 }
+
+// Risk Intelligence APIs
+export async function getAllMinesRisk() {
+  return request("/api/risk/all");
+}
+
+export async function getMyMineRisk() {
+  return request("/api/risk/my-mine");
+}
+
+export async function getMineRiskDetail(mineId) {
+  return request(`/api/risk/mine/${mineId}`);
+}
+
+export async function getMineRiskExplanation(mineId) {
+  return request(`/api/risk/mine/${mineId}/explanation`);
+}
+
+// Statutory Audit Log Trail (Admin only)
+export async function getAuditLogs(limit = 50) {
+  return request(`/api/analytics/audit-logs?limit=${limit}`);
+}
+

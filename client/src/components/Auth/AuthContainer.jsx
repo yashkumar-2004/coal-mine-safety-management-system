@@ -7,6 +7,7 @@ import { SignUpView } from "./SignUpView.jsx";
 
 export function AuthContainer({ onLogin }) {
   const [activeScreen, setActiveScreen] = useState("login");
+  const [resetEmail, setResetEmail] = useState("");
 
   return (
     <AuthLayout activeScreen={activeScreen} onNavigate={setActiveScreen}>
@@ -17,10 +18,18 @@ export function AuthContainer({ onLogin }) {
         <SignUpView onNavigate={setActiveScreen} />
       )}
       {activeScreen === "forgot-password" && (
-        <ForgotPasswordView onNavigate={setActiveScreen} />
+        <ForgotPasswordView
+          onNavigate={setActiveScreen}
+          resetEmail={resetEmail}
+          setResetEmail={setResetEmail}
+        />
       )}
       {activeScreen === "reset-password" && (
-        <ResetPasswordView onNavigate={setActiveScreen} />
+        <ResetPasswordView
+          onNavigate={setActiveScreen}
+          resetEmail={resetEmail}
+          setResetEmail={setResetEmail}
+        />
       )}
     </AuthLayout>
   );

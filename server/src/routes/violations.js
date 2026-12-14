@@ -1,12 +1,15 @@
 import { Router } from "express";
 import { pool } from "../db/pool.js";
+import { authenticateUser, authorizeMineAccess, authorizeRole } from "../middleware/auth.js";
+import { logAuditEvent } from "../services/auditLogger.js";
+import { recalculateMineCompliance } from "../services/complianceEngine.js";
 
 export const violationsRouter = Router();
 
-// GET all violations with search & filter
-violationsRouter.get("/", async (req, res) => {
+// GET all violations with search & filter (scoped by role & assigned mine)
+violationsRouter.get("/", authenticateUser, authorizeMineAccess(), async (req, res) => {
   try {
-    const { mine_id, status, severity, category, search } = req.query;
+    const { status, severity, category, search } = req.query;
 
     let query = `
       SELECT v.*, m.name as mine_name, m.code as mine_code, m.coalfield, m.state,
@@ -18,8 +21,9 @@ violationsRouter.get("/", async (req, res) => {
     `;
     const params = [];
 
-    if (mine_id) {
-      params.push(mine_id);
+    // Enforce mine-level isolation
+    if (req.scopedMineId) {
+      params.push(req.scopedMineId);
       query += ` AND v.mine_id = $${params.length}`;
     }
 
@@ -53,8 +57,8 @@ violationsRouter.get("/", async (req, res) => {
   }
 });
 
-// GET single violation by ID
-violationsRouter.get("/:id", async (req, res) => {
+// GET single violation by ID (verified against assigned mine)
+violationsRouter.get("/:id", authenticateUser, async (req, res) => {
   try {
     const { id } = req.params;
 
@@ -74,7 +78,16 @@ violationsRouter.get("/:id", async (req, res) => {
       return res.status(404).json({ error: "Violation not found" });
     }
 
-    res.json({ violation: result.rows[0] });
+    const violation = result.rows[0];
+
+    // Authorization check
+    if (req.user.role !== "ADMIN" && violation.mine_id !== req.user.assignedMineId) {
+      return res.status(403).json({
+        error: "Access denied. You are only authorized to view violations for your assigned mine.",
+      });
+    }
+
+    res.json({ violation });
   } catch (err) {
     console.error("Fetch violation detail error:", err);
     res.status(500).json({ error: "Failed to fetch violation" });
@@ -82,12 +95,12 @@ violationsRouter.get("/:id", async (req, res) => {
 });
 
 // POST create violation
-violationsRouter.post("/", async (req, res) => {
+violationsRouter.post("/", authenticateUser, authorizeMineAccess(), async (req, res) => {
   try {
     const {
-      mine_id,
       regulation_id,
       inspection_id,
+      telemetry_id,
       title,
       category,
       severity = "High",
@@ -100,23 +113,44 @@ violationsRouter.post("/", async (req, res) => {
       assigned_to,
     } = req.body;
 
-    if (!mine_id || !title || !category || !description) {
-      return res.status(400).json({ error: "mine_id, title, category, and description are required" });
+    const targetMineId = req.scopedMineId;
+    if (!targetMineId) {
+      return res.status(400).json({ error: "Mine ID is required" });
+    }
+
+    const mineCheck = await pool.query("SELECT status, code, name FROM mines WHERE id = $1", [targetMineId]);
+    if (mineCheck.rows.length === 0) {
+      return res.status(404).json({ error: "Target mine not found" });
+    }
+    if (mineCheck.rows[0].status === "Decommissioned" || mineCheck.rows[0].status === "Inactive") {
+      return res.status(403).json({
+        error: `Cannot create violations. Mine ${mineCheck.rows[0].code} (${mineCheck.rows[0].name}) is decommissioned / inactive.`,
+      });
+    }
+
+    if (!title || !category || !description) {
+      return res.status(400).json({ error: "Title, category, and description are required" });
     }
 
     const countRes = await pool.query("SELECT COUNT(*) FROM violations");
     const count = parseInt(countRes.rows[0].count, 10) + 1;
-    const violation_code = `VIO-${new Date().getFullYear()}-${String(count).padStart(4, "0")}`;
+    const vRand = Math.random().toString(36).substring(2, 6).toUpperCase();
+    const violation_code = `VIO-${new Date().getFullYear()}-${String(count).padStart(4, "0")}-${vRand}`;
 
     const result = await pool.query(
-      `INSERT INTO violations (violation_code, mine_id, regulation_id, inspection_id, title, category, severity, status, reported_date, due_date, description, corrective_action, preventive_action, assigned_to)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+      `INSERT INTO violations (
+         violation_code, mine_id, regulation_id, inspection_id, telemetry_id,
+         title, category, severity, status, reported_date, due_date,
+         description, corrective_action, preventive_action, assigned_to
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
        RETURNING *`,
       [
         violation_code,
-        mine_id,
+        targetMineId,
         regulation_id || null,
         inspection_id || null,
+        telemetry_id || null,
         title,
         category,
         severity,
@@ -126,9 +160,12 @@ violationsRouter.post("/", async (req, res) => {
         description,
         corrective_action,
         preventive_action,
-        assigned_to,
+        assigned_to || (req.user.role === "MINE_MANAGER" ? req.user.name : "Mine Safety Officer"),
       ]
     );
+
+    // Recalculate compliance score
+    await recalculateMineCompliance(targetMineId);
 
     res.status(201).json({ violation: result.rows[0] });
   } catch (err) {
@@ -138,9 +175,22 @@ violationsRouter.post("/", async (req, res) => {
 });
 
 // PUT update violation status / resolution / CAPA
-violationsRouter.put("/:id", async (req, res) => {
+violationsRouter.put("/:id", authenticateUser, async (req, res) => {
   try {
     const { id } = req.params;
+
+    // Check existing violation mine
+    const existing = await pool.query("SELECT id, mine_id FROM violations WHERE id = $1", [id]);
+    if (existing.rows.length === 0) {
+      return res.status(404).json({ error: "Violation not found" });
+    }
+
+    if (req.user.role !== "ADMIN" && existing.rows[0].mine_id !== req.user.assignedMineId) {
+      return res.status(403).json({
+        error: "Access denied. You cannot modify violations outside your assigned mine.",
+      });
+    }
+
     const {
       status,
       severity,
@@ -160,7 +210,7 @@ violationsRouter.put("/:id", async (req, res) => {
       preventive_action,
       assigned_to,
       due_date,
-      resolved_by,
+      resolved_by || req.user.name,
       resolution_notes,
       id,
     ];
@@ -188,9 +238,23 @@ violationsRouter.put("/:id", async (req, res) => {
       params
     );
 
-    if (result.rows.length === 0) {
-      return res.status(404).json({ error: "Violation not found" });
-    }
+    // Recalculate mine compliance
+    await recalculateMineCompliance(existing.rows[0].mine_id);
+
+    await logAuditEvent({
+      userId: req.user?.id,
+      userName: req.user?.name,
+      action: "UPDATE_VIOLATION_STATUS",
+      entityType: "VIOLATION",
+      entityId: id,
+      details: {
+        violationCode: result.rows[0].violation_code,
+        status: result.rows[0].status,
+        severity: result.rows[0].severity,
+        resolvedBy: result.rows[0].resolved_by,
+      },
+      ipAddress: req.ip,
+    });
 
     res.json({ violation: result.rows[0] });
   } catch (err) {
@@ -199,14 +263,15 @@ violationsRouter.put("/:id", async (req, res) => {
   }
 });
 
-// DELETE violation
-violationsRouter.delete("/:id", async (req, res) => {
+// DELETE violation (Admin only)
+violationsRouter.delete("/:id", authenticateUser, authorizeRole("ADMIN"), async (req, res) => {
   try {
     const { id } = req.params;
-    const result = await pool.query("DELETE FROM violations WHERE id = $1 RETURNING id", [id]);
+    const result = await pool.query("DELETE FROM violations WHERE id = $1 RETURNING id, mine_id", [id]);
     if (result.rows.length === 0) {
       return res.status(404).json({ error: "Violation not found" });
     }
+    await recalculateMineCompliance(result.rows[0].mine_id);
     res.json({ message: "Violation deleted successfully", id });
   } catch (err) {
     console.error("Delete violation error:", err);

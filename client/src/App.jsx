@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AdminUserManagementView } from "./components/AdminUserManagementView.jsx";
 import { AuthContainer } from "./components/Auth/AuthContainer.jsx";
 import { DashboardView } from "./components/DashboardView.jsx";
 import { HealthModal } from "./components/HealthModal.jsx";
@@ -9,7 +10,14 @@ import { RegulationsView } from "./components/RegulationsView.jsx";
 import { ReportsView } from "./components/ReportsView.jsx";
 import { TelemetryView } from "./components/TelemetryView.jsx";
 import { ViolationsView } from "./components/ViolationsView.jsx";
+
+
 import {
+  getAllMinesRisk,
+  getMyMineRisk,
+
+
+  getCurrentUser,
   getDashboardAnalytics,
   getHealth,
   getInspections,
@@ -17,26 +25,29 @@ import {
   getRegulations,
   getTelemetry,
   getViolations,
+  logoutUser,
   simulateTelemetry,
 } from "./lib/api.js";
 
-// Helper to normalize role keys for internal switcher
+
+// Standard statutory roles
 function normalizeRole(role) {
-  if (!role) return "mine_inspector";
-  const lower = role.toLowerCase();
-  if (lower.includes("admin")) return "admin";
-  if (lower.includes("compliance")) return "compliance_officer";
-  if (lower.includes("inspector")) return "mine_inspector";
-  if (lower.includes("manager")) return "mine_manager";
-  if (lower.includes("auditor")) return "auditor";
-  return "mine_inspector";
+  if (!role) return "MINE_INSPECTOR";
+  const upper = String(role).toUpperCase();
+  if (upper.includes("ADMIN")) return "ADMIN";
+  if (upper.includes("MANAGER")) return "MINE_MANAGER";
+  return "MINE_INSPECTOR";
 }
 
 function getInitialUser() {
   try {
+    const token = localStorage.getItem("coal_token");
     const stored = localStorage.getItem("coal_auth_user");
-    if (stored) {
+    if (token && stored) {
       return JSON.parse(stored);
+    }
+    if (stored && !token) {
+      localStorage.removeItem("coal_auth_user");
     }
   } catch (err) {
     console.error("Failed to parse stored auth user:", err);
@@ -45,7 +56,7 @@ function getInitialUser() {
 }
 
 function App() {
-  // Auth state (Frontend mock auth)
+  // Auth state
   const [currentUser, setCurrentUser] = useState(getInitialUser);
 
   // Active tab & role states
@@ -54,9 +65,18 @@ function App() {
     normalizeRole(currentUser?.role)
   );
 
-  // Health state (preserved from platform scaffold)
-  const [health, setHealth] = useState(null);
+  // Admin drill-down state
+  const [selectedDrillDownMineId, setSelectedDrillDownMineId] = useState("ALL");
+
+  // Modal triggers for quick actions from Dashboard
+  const [isConductInspectionModalOpen, setIsConductInspectionModalOpen] = useState(false);
+  const [isManualIngestModalOpen, setIsManualIngestModalOpen] = useState(false);
+  const [isRecordFindingModalOpen, setIsRecordFindingModalOpen] = useState(false);
+
+  // Error state for API connectivity
   const [error, setError] = useState(null);
+  const [analyticsError, setAnalyticsError] = useState(null);
+  const [healthData, setHealthData] = useState(null);
   const [isCheckingHealth, setIsCheckingHealth] = useState(false);
 
   // Domain data states
@@ -66,14 +86,27 @@ function App() {
   const [inspections, setInspections] = useState([]);
   const [violations, setViolations] = useState([]);
   const [telemetry, setTelemetry] = useState([]);
+  const [allMinesRisk, setAllMinesRisk] = useState([]);
+  const [myMineRisk, setMyMineRisk] = useState(null);
   const [isSimulating, setIsSimulating] = useState(false);
 
-  // Fetch health check
+  // Scoped user access helpers
+  const isAdmin = currentRole === "ADMIN";
+  const isMineManager = currentRole === "MINE_MANAGER";
+  const isMineInspector = currentRole === "MINE_INSPECTOR";
+  const isScopedUser = isMineManager || isMineInspector;
+
+  const assignedMineId = currentUser?.assignedMineId || currentUser?.assignedMine?.id || null;
+  const assignedMine =
+    currentUser?.assignedMine ||
+    (assignedMineId ? mines.find((m) => m.id === assignedMineId) : null);
+
+  // Check backend API connectivity
   const checkHealth = useCallback(async () => {
     setIsCheckingHealth(true);
     try {
       const data = await getHealth();
-      setHealth(data);
+      setHealthData(data);
       setError(null);
     } catch (err) {
       setError(err.message);
@@ -82,80 +115,98 @@ function App() {
     }
   }, []);
 
-  // Fetch all domain data
-  const loadAllData = useCallback(async () => {
+  // Logout action handler (declared before loadAllData/useEffect to avoid TDZ ReferenceError)
+  const handleLogout = useCallback(() => {
+    logoutUser().catch(() => {});
+    setCurrentUser(null);
+    setAnalytics(null);
+    setAnalyticsError(null);
+    setMines([]);
+    setRegulations([]);
+    setInspections([]);
+    setViolations([]);
+    setTelemetry([]);
+    setAllMinesRisk([]);
+    setMyMineRisk(null);
     try {
-      const [analyticsData, minesData, regsData, inspsData, violsData, teleData] =
-        await Promise.all([
-          getDashboardAnalytics().catch(() => null),
-          getMines().catch(() => ({ mines: [] })),
-          getRegulations().catch(() => ({ regulations: [] })),
-          getInspections().catch(() => ({ inspections: [] })),
-          getViolations().catch(() => ({ violations: [] })),
-          getTelemetry().catch(() => ({ telemetry: [] })),
-        ]);
+      localStorage.removeItem("coal_auth_user");
+      localStorage.removeItem("coal_token");
+    } catch (err) {
+      console.error("Error clearing auth state:", err);
+    }
+  }, []);
 
-      if (analyticsData) setAnalytics(analyticsData);
+  // Fetch all domain data
+  const loadAllData = useCallback(async (drillDownMineId = selectedDrillDownMineId) => {
+    try {
+      const analyticsParams = {};
+      if (isScopedUser && assignedMineId) {
+        analyticsParams.mine_id = assignedMineId;
+      } else if (drillDownMineId && drillDownMineId !== "ALL") {
+        analyticsParams.mine_id = drillDownMineId;
+      }
+
+      let analyticsFetchError = null;
+      const promises = [
+        getDashboardAnalytics(analyticsParams).catch((err) => {
+          analyticsFetchError = err;
+          return null;
+        }),
+        getMines().catch(() => ({ mines: [] })),
+        getRegulations().catch(() => ({ regulations: [] })),
+        getInspections().catch(() => ({ inspections: [] })),
+        getViolations().catch(() => ({ violations: [] })),
+        getTelemetry().catch(() => ({ telemetry: [] })),
+      ];
+
+      if (isAdmin) {
+        promises.push(getAllMinesRisk().catch(() => null));
+      } else if (isScopedUser && assignedMineId) {
+        promises.push(getMyMineRisk().catch(() => null));
+      }
+
+      const [analyticsData, minesData, regsData, inspsData, violsData, teleData, riskRes] =
+        await Promise.all(promises);
+
+      if (analyticsFetchError) {
+        if (analyticsFetchError.status === 401) {
+          handleLogout();
+          return;
+        }
+        setAnalyticsError(analyticsFetchError.message || "Failed to load governance analytics");
+      } else if (analyticsData) {
+        setAnalyticsError(null);
+        setAnalytics(analyticsData);
+      }
       if (minesData?.mines) setMines(minesData.mines);
       if (regsData?.regulations) setRegulations(regsData.regulations);
       if (inspsData?.inspections) setInspections(inspsData.inspections);
       if (violsData?.violations) setViolations(violsData.violations);
       if (teleData?.telemetry) setTelemetry(teleData.telemetry);
+
+      // Set Risk Intelligence data based on statutory role
+      if (riskRes) {
+        if (isAdmin && riskRes.mines) {
+          setAllMinesRisk(riskRes.mines);
+        } else if (isScopedUser && riskRes.risk) {
+          setMyMineRisk(riskRes.risk);
+        }
+      }
     } catch (err) {
       console.error("Error loading platform data:", err);
     }
-  }, []);
+  }, [assignedMineId, handleLogout, isAdmin, isScopedUser, selectedDrillDownMineId]);
 
+
+  // Keep a stable ref to loadAllData for polling
+  const loadAllDataRef = useRef(loadAllData);
   useEffect(() => {
-    let cancelled = false;
-
-    async function init() {
-      setIsCheckingHealth(true);
-      try {
-        const data = await getHealth();
-        if (!cancelled) {
-          setHealth(data);
-          setError(null);
-        }
-      } catch (err) {
-        if (!cancelled) setError(err.message);
-      } finally {
-        if (!cancelled) setIsCheckingHealth(false);
-      }
-
-      try {
-        const [analyticsData, minesData, regsData, inspsData, violsData, teleData] =
-          await Promise.all([
-            getDashboardAnalytics().catch(() => null),
-            getMines().catch(() => ({ mines: [] })),
-            getRegulations().catch(() => ({ regulations: [] })),
-            getInspections().catch(() => ({ inspections: [] })),
-            getViolations().catch(() => ({ violations: [] })),
-            getTelemetry().catch(() => ({ telemetry: [] })),
-          ]);
-
-        if (!cancelled) {
-          if (analyticsData) setAnalytics(analyticsData);
-          if (minesData?.mines) setMines(minesData.mines);
-          if (regsData?.regulations) setRegulations(regsData.regulations);
-          if (inspsData?.inspections) setInspections(inspsData.inspections);
-          if (violsData?.violations) setViolations(violsData.violations);
-          if (teleData?.telemetry) setTelemetry(teleData.telemetry);
-        }
-      } catch (err) {
-        console.error("Error loading platform data:", err);
-      }
-    }
-
-    init();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    loadAllDataRef.current = loadAllData;
+  }, [loadAllData]);
 
   // Login action handler
-  const handleLogin = (userData) => {
+  const handleLogin = useCallback((userData) => {
+    setAnalyticsError(null);
     setCurrentUser(userData);
     setCurrentRole(normalizeRole(userData.role));
     try {
@@ -166,19 +217,81 @@ function App() {
     } catch (err) {
       console.error("Error saving auth state:", err);
     }
-    // Refresh platform data upon login
     loadAllData();
-  };
+  }, [loadAllData]);
 
-  // Logout action handler
-  const handleLogout = () => {
-    setCurrentUser(null);
-    try {
-      localStorage.removeItem("coal_auth_user");
-      localStorage.removeItem("coal_token");
-    } catch (err) {
-      console.error("Error clearing auth state:", err);
+  // Verify and refresh current user profile on mount
+  useEffect(() => {
+    let cancelled = false;
+    const token = localStorage.getItem("coal_token");
+
+    if (token) {
+      getCurrentUser()
+        .then((res) => {
+          if (!cancelled && res?.user) {
+            setCurrentUser(res.user);
+            setCurrentRole(normalizeRole(res.user.role));
+            localStorage.setItem("coal_auth_user", JSON.stringify(res.user));
+          }
+        })
+        .catch((err) => {
+          console.warn("Session expired or invalid token:", err.message);
+          // Log out when token is rejected (401/403) or account is deactivated
+          if (
+            err.status === 401 ||
+            err.status === 403 ||
+            err.message?.includes("401") ||
+            err.message?.includes("403") ||
+            err.message?.toLowerCase().includes("expired") ||
+            err.message?.toLowerCase().includes("invalid") ||
+            err.message?.toLowerCase().includes("deactivated")
+          ) {
+            handleLogout();
+          }
+        });
     }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [handleLogout]);
+
+  // Initial data load on mount or role/user change
+  useEffect(() => {
+    let cancelled = false;
+
+    async function init() {
+      await checkHealth();
+
+      if (!cancelled && currentUser) {
+        await loadAllData();
+      }
+    }
+
+    init();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [checkHealth, currentUser, loadAllData]);
+
+  // Real-time polling to keep sensor feeds & violations updated
+  useEffect(() => {
+    if (!currentUser) return;
+
+    const interval = setInterval(() => {
+      if (loadAllDataRef.current) {
+        loadAllDataRef.current();
+      }
+    }, 6000);
+
+    return () => clearInterval(interval);
+  }, [currentUser]);
+
+  // Handler for Admin drill-down change
+  const handleDrillDown = async (mineId) => {
+    setSelectedDrillDownMineId(mineId);
+    await loadAllData(mineId);
   };
 
   // Handler for simulating sensor readings
@@ -199,17 +312,39 @@ function App() {
     return <AuthContainer onLogin={handleLogin} />;
   }
 
-  const criticalViolationsCount = violations.filter(
-    (v) => v.severity === "Critical" && (v.status === "OPEN" || v.status === "CAPA_PENDING")
+  // Strictly enforce mine-scoped display for Mine Manager and Mine Inspector
+  const displayedMines =
+    isScopedUser && assignedMineId
+      ? mines.filter((m) => m.id === assignedMineId)
+      : mines;
+
+  const displayedInspections =
+    isScopedUser && assignedMineId
+      ? inspections.filter((i) => i.mine_id === assignedMineId)
+      : inspections;
+
+  const displayedViolations =
+    isScopedUser && assignedMineId
+      ? violations.filter((v) => v.mine_id === assignedMineId)
+      : violations;
+
+  const displayedTelemetry =
+    isScopedUser && assignedMineId
+      ? telemetry.filter((t) => t.mine_id === assignedMineId)
+      : telemetry;
+
+  const criticalViolationsCount = displayedViolations.filter(
+    (v) =>
+      v.severity === "Critical" &&
+      (v.status === "OPEN" || v.status === "CAPA_PENDING" || v.status === "UNDER_INVESTIGATION")
   ).length;
 
   return (
-    <div className="min-h-screen bg-slate-100/70 text-slate-900 flex flex-col">
+    <div className="min-h-screen bg-[#F3F6FA] text-[#17233B] flex flex-col font-sans">
       {/* Top Navigation */}
       <Navbar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
-        health={health}
         currentRole={currentRole}
         setCurrentRole={setCurrentRole}
         alertCount={criticalViolationsCount}
@@ -238,45 +373,120 @@ function App() {
         {activeTab === "dashboard" && (
           <DashboardView
             analytics={analytics}
+            analyticsError={analyticsError}
             onNavigate={setActiveTab}
             onSimulateTelemetry={handleSimulate}
             isSimulating={isSimulating}
-            onRefresh={loadAllData}
+            onRefresh={() => loadAllData()}
+            currentRole={currentRole}
+            assignedMine={assignedMine}
+            assignedMineId={assignedMineId}
+            allMines={mines}
+            allMinesRisk={allMinesRisk}
+            myMineRisk={myMineRisk}
+            selectedDrillDownMineId={selectedDrillDownMineId}
+
+            onDrillDown={handleDrillDown}
+            onOpenConductInspection={() => {
+              setActiveTab("inspections");
+              setIsConductInspectionModalOpen(true);
+            }}
+            onOpenManualIngest={() => {
+              setActiveTab("telemetry");
+              setIsManualIngestModalOpen(true);
+            }}
+            onOpenRecordFinding={() => {
+              setActiveTab("violations");
+              setIsRecordFindingModalOpen(true);
+            }}
           />
         )}
 
         {activeTab === "mines" && (
-          <MinesView mines={mines} onRefresh={loadAllData} />
+          <MinesView
+            mines={displayedMines}
+            allMines={mines}
+            onRefresh={() => loadAllData()}
+            currentRole={currentRole}
+            assignedMine={assignedMine}
+            assignedMineId={assignedMineId}
+          />
         )}
 
         {activeTab === "regulations" && (
-          <RegulationsView regulations={regulations} onRefresh={loadAllData} />
+          <RegulationsView
+            regulations={regulations}
+            onRefresh={() => loadAllData()}
+            currentRole={currentRole}
+          />
         )}
 
         {activeTab === "inspections" && (
-          <InspectionsView inspections={inspections} mines={mines} onRefresh={loadAllData} />
+          <InspectionsView
+            inspections={displayedInspections}
+            mines={displayedMines}
+            allMines={mines}
+            onRefresh={() => loadAllData()}
+            currentRole={currentRole}
+            currentUser={currentUser}
+            assignedMine={assignedMine}
+            assignedMineId={assignedMineId}
+            isConductModalOpen={isConductInspectionModalOpen}
+            onCloseConductModal={() => setIsConductInspectionModalOpen(false)}
+          />
         )}
 
         {activeTab === "violations" && (
           <ViolationsView
-            violations={violations}
-            mines={mines}
+            violations={displayedViolations}
+            mines={displayedMines}
+            allMines={mines}
             regulations={regulations}
-            onRefresh={loadAllData}
+            onRefresh={() => loadAllData()}
+            currentRole={currentRole}
+            currentUser={currentUser}
+            assignedMine={assignedMine}
+            assignedMineId={assignedMineId}
+            isAddModalOpen={isRecordFindingModalOpen}
+            onCloseAddModal={() => setIsRecordFindingModalOpen(false)}
           />
         )}
 
         {activeTab === "telemetry" && (
-          <TelemetryView telemetry={telemetry} mines={mines} onRefresh={loadAllData} />
+          <TelemetryView
+            telemetry={displayedTelemetry}
+            mines={displayedMines}
+            allMines={mines}
+            onRefresh={() => loadAllData()}
+            currentRole={currentRole}
+            assignedMine={assignedMine}
+            assignedMineId={assignedMineId}
+            isIngestModalOpen={isManualIngestModalOpen}
+            onCloseIngestModal={() => setIsManualIngestModalOpen(false)}
+          />
         )}
 
         {activeTab === "reports" && (
-          <ReportsView analytics={analytics} mines={mines} violations={violations} />
+          <ReportsView
+            analytics={analytics}
+            mines={displayedMines}
+            violations={displayedViolations}
+            currentRole={currentRole}
+            assignedMine={assignedMine}
+            assignedMineId={assignedMineId}
+          />
+        )}
+
+        {activeTab === "users" && isAdmin && (
+          <AdminUserManagementView
+            allMines={mines}
+            onUserUpdated={() => loadAllData()}
+          />
         )}
 
         {activeTab === "health" && (
           <HealthModal
-            health={health}
+            health={healthData}
             error={error}
             onRefresh={checkHealth}
             isChecking={isCheckingHealth}
@@ -285,13 +495,13 @@ function App() {
       </main>
 
       {/* Platform Footer */}
-      <footer className="border-t border-slate-200 bg-white py-4 text-center text-xs text-slate-500 print:hidden">
+      <footer className="border-t border-[#D8E1ED] bg-white py-4 text-center text-xs text-[#64748B] print:hidden">
         <div className="mx-auto max-w-7xl px-4 flex flex-col sm:flex-row justify-between items-center gap-2">
           <span>
-            Coal Mine Smart Governance &amp; Compliance Monitoring Platform • Phase 1
+            Coal Mine Smart Governance &amp; Compliance Monitoring Platform
           </span>
-          <span className="text-slate-400 font-mono text-[11px]">
-            API: {health?.status === "ok" ? "Online" : "Connecting..."} | DB: {health?.database}
+          <span className="text-[#64748B] text-xs">
+            Directorate General of Mines Safety (DGMS) &amp; MoEFCC
           </span>
         </div>
       </footer>

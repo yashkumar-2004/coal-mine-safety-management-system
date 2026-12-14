@@ -18,18 +18,44 @@ const DEFAULT_CHECKLIST_TEMPLATES = {
   ],
 };
 
-export function InspectionsView({ inspections, mines, onRefresh }) {
+export function InspectionsView({
+  inspections,
+  mines,
+  _allMines,
+  onRefresh,
+  currentRole,
+  currentUser,
+  assignedMine,
+  assignedMineId,
+  isConductModalOpen: externalModalOpen,
+  onCloseConductModal,
+}) {
   const [search, setSearch] = useState("");
   const [mineFilter, setMineFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
-  const [isConductModalOpen, setIsConductModalOpen] = useState(false);
+  const [internalModalOpen, setInternalModalOpen] = useState(false);
   const [selectedInspection, setSelectedInspection] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
+  const [verificationFeedback, setVerificationFeedback] = useState(null);
+
+  const isAdmin = currentRole === "ADMIN" || currentRole === "admin";
+  const isMineManager = currentRole === "MINE_MANAGER" || currentRole === "mine_manager";
+  const isMineInspector = currentRole === "MINE_INSPECTOR" || currentRole === "mine_inspector" || currentRole === "inspector";
+  const isInspector = isMineInspector;
+  const isScopedUser = isMineManager || isMineInspector;
+
+  const isConductModalOpen = externalModalOpen !== undefined ? externalModalOpen : internalModalOpen;
+  const setIsConductModalOpen = (open) => {
+    if (externalModalOpen !== undefined && onCloseConductModal && !open) {
+      onCloseConductModal();
+    }
+    setInternalModalOpen(open);
+  };
 
   const [formData, setFormData] = useState({
-    mine_id: mines[0]?.id || "",
-    inspector_name: "Vikramaditya Verma",
+    mine_id: isScopedUser && assignedMineId ? assignedMineId : mines[0]?.id || "",
+    inspector_name: currentUser?.name || (isMineManager ? "Rohit Verma" : "Vikram Singh"),
     inspection_date: new Date().toISOString().split("T")[0],
     shift: "Morning",
     category: "Mine Safety & Ventilation",
@@ -122,44 +148,68 @@ export function InspectionsView({ inspections, mines, onRefresh }) {
       {/* Header */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Digital Audits &amp; Field Inspections
+          <h1 className="text-2xl font-bold tracking-tight text-[#14213D]">
+            {isMineManager
+              ? "Mine Test Results & Inspection Logs"
+              : "Digital Audits & Field Inspections"}
           </h1>
-          <p className="text-sm text-slate-500">
-            DGMS statutory checklists, shift inspections, and automated compliance scoring
+          <p className="text-sm text-[#64748B]">
+            {isMineManager
+              ? "Log and submit statutory shift tests, environmental sampling, and safety check findings"
+              : "DGMS statutory checklists, shift inspections, and automated compliance scoring"}
           </p>
         </div>
-        <button
-          onClick={() => setIsConductModalOpen(true)}
-          className="inline-flex items-center space-x-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-amber-700 transition cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-          <span>Conduct Field Inspection</span>
-        </button>
+        {isScopedUser && (assignedMine?.status === "Decommissioned" || assignedMine?.status === "Inactive") ? (
+          <div className="rounded-lg bg-rose-100 border border-rose-200 px-3 py-2 text-xs font-bold text-rose-800">
+            Field Audits Suspended (Decommissioned Site)
+          </div>
+        ) : (
+          <button
+            onClick={() => setIsConductModalOpen(true)}
+            className="inline-flex items-center space-x-1.5 rounded-lg bg-[#F59E0B] px-3.5 py-2 text-xs font-bold text-[#14213D] shadow-xs hover:bg-amber-400 transition cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            <span>
+              {isMineManager ? "Submit Test / Inspection Results" : "Conduct Field Inspection"}
+            </span>
+          </button>
+        )}
       </div>
 
+      {/* Role Banner for Mine Manager */}
+      {isMineManager && (
+        <div className="rounded-xl border border-[#D8E1ED] bg-[#EAF0F8] p-3.5 shadow-xs flex items-center justify-between text-xs text-[#17233B]">
+          <span>
+            <strong>Mine Manager Workspace:</strong> Displaying test &amp; inspection logs for <strong>{assignedMine?.name || "Assigned Mine"}</strong>.
+          </span>
+          <span className="rounded bg-white px-2 py-0.5 text-[11px] font-semibold text-[#1E3A5F] border border-[#D8E1ED]">
+            Assigned Site Only
+          </span>
+        </div>
+      )}
+
       {/* Filter Controls */}
-      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 rounded-xl border border-[#D8E1ED] bg-white p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
         <div className="relative flex-1">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#64748B]" />
           <input
             type="text"
             placeholder="Search inspections by report #, mine, or inspector..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 pl-9 pr-4 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none"
+            className="w-full rounded-lg border border-[#D8E1ED] bg-white pl-9 pr-4 py-2 text-xs text-[#17233B] placeholder:text-[#64748B] focus:border-[#F59E0B] focus:outline-none"
           />
         </div>
 
         <div className="flex items-center space-x-2">
-          <div className="flex items-center space-x-1 text-xs text-slate-500">
+          <div className="flex items-center space-x-1 text-xs text-[#64748B]">
             <Filter className="h-3.5 w-3.5" />
             <span>Mine:</span>
           </div>
           <select
             value={mineFilter}
             onChange={(e) => setMineFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none max-w-[160px] truncate"
+            className="rounded-lg border border-[#D8E1ED] bg-white px-2.5 py-1.5 text-xs text-[#17233B] outline-none max-w-[160px] truncate"
           >
             <option value="">All Mines</option>
             {mines.map((m) => (
@@ -172,7 +222,7 @@ export function InspectionsView({ inspections, mines, onRefresh }) {
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none"
+            className="rounded-lg border border-[#D8E1ED] bg-white px-2.5 py-1.5 text-xs text-[#17233B] outline-none"
           >
             <option value="ALL">All Categories</option>
             <option value="Mine Safety &amp; Ventilation">Mine Safety</option>
@@ -183,10 +233,10 @@ export function InspectionsView({ inspections, mines, onRefresh }) {
       </div>
 
       {/* Inspections Table */}
-      <div className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+      <div className="rounded-xl border border-[#D8E1ED] bg-white shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+            <thead className="border-b border-[#D8E1ED] bg-[#EAF0F8] text-[#14213D] font-bold">
               <tr>
                 <th className="py-3 px-4 font-semibold">Report Code</th>
                 <th className="py-3 px-4 font-semibold">Mine Site</th>
@@ -198,10 +248,10 @@ export function InspectionsView({ inspections, mines, onRefresh }) {
                 <th className="py-3 px-4 font-semibold text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-[#D8E1ED]">
               {filteredInspections.length === 0 ? (
                 <tr>
-                  <td colSpan="8" className="py-8 text-center text-slate-500">
+                  <td colSpan="8" className="py-8 text-center text-[#64748B]">
                     No inspection records found.
                   </td>
                 </tr>
@@ -217,13 +267,13 @@ export function InspectionsView({ inspections, mines, onRefresh }) {
                     <tr
                       key={insp.id}
                       onClick={() => setSelectedInspection(insp)}
-                      className="cursor-pointer hover:bg-slate-50/80 transition"
+                      className="cursor-pointer hover:bg-[#EAF0F8]/50 transition-colors"
                     >
-                      <td className="py-3 px-4 font-mono font-bold text-amber-700">{insp.inspection_number}</td>
-                      <td className="py-3 px-4 font-medium text-slate-900">{insp.mine_name}</td>
-                      <td className="py-3 px-4 text-slate-600">{insp.category}</td>
-                      <td className="py-3 px-4 text-slate-600">{insp.inspector_name}</td>
-                      <td className="py-3 px-4 text-slate-500">
+                      <td className="py-3 px-4 font-mono font-bold text-[#1E3A5F]">{insp.inspection_number}</td>
+                      <td className="py-3 px-4 font-semibold text-[#14213D]">{insp.mine_name}</td>
+                      <td className="py-3 px-4 text-[#17233B]">{insp.category}</td>
+                      <td className="py-3 px-4 text-[#17233B]">{insp.inspector_name}</td>
+                      <td className="py-3 px-4 text-[#64748B]">
                         {insp.inspection_date} ({insp.shift})
                       </td>
                       <td className="py-3 px-4">
@@ -251,13 +301,15 @@ export function InspectionsView({ inspections, mines, onRefresh }) {
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right">
-                        <button
-                          onClick={(e) => handleDelete(insp.id, e)}
-                          className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                          title="Delete inspection"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        {isAdmin && (
+                          <button
+                            onClick={(e) => handleDelete(insp.id, e)}
+                            className="rounded p-1 text-[#64748B] hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                            title="Delete inspection"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );
@@ -270,14 +322,18 @@ export function InspectionsView({ inspections, mines, onRefresh }) {
 
       {/* Conduct Field Inspection Modal */}
       {isConductModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="w-full max-w-3xl rounded-2xl bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#14213D]/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="w-full max-w-3xl rounded-2xl bg-white p-6 shadow-2xl border border-[#D8E1ED] max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[#D8E1ED] pb-3">
               <div className="flex items-center space-x-2">
-                <ClipboardCheck className="h-5 w-5 text-amber-600" />
-                <h3 className="text-lg font-bold text-slate-900">Conduct Field Compliance Inspection</h3>
+                <ClipboardCheck className="h-5 w-5 text-[#F59E0B]" />
+                <h3 className="text-lg font-bold text-[#14213D]">
+                  {isMineManager
+                    ? "Submit Mine Test & Inspection Results"
+                    : "Conduct Field Compliance Inspection"}
+                </h3>
               </div>
-              <button onClick={() => setIsConductModalOpen(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+              <button onClick={() => setIsConductModalOpen(false)} className="text-[#64748B] hover:text-[#14213D] cursor-pointer">
                 <X className="h-5 w-5" />
               </button>
             </div>
@@ -291,37 +347,51 @@ export function InspectionsView({ inspections, mines, onRefresh }) {
             <form onSubmit={handleCreateInspection} className="mt-4 space-y-4 text-xs">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="block font-semibold text-slate-700">Target Mine Site</label>
-                  <select
-                    value={formData.mine_id}
-                    onChange={(e) => setFormData({ ...formData, mine_id: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-amber-500"
-                  >
-                    {mines.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name} ({m.code})
-                      </option>
-                    ))}
-                  </select>
+                  <label className="block font-semibold text-[#14213D]">Target Mine Site</label>
+                  {isScopedUser ? (
+                    <input
+                      type="text"
+                      readOnly
+                      disabled
+                      value={`${assignedMine?.name || "Assigned Mine"} (${assignedMine?.code || "MINE-JH-01"})`}
+                      className="mt-1 w-full rounded-lg border border-[#D8E1ED] bg-[#EAF0F8] px-3 py-2 outline-none text-[#14213D] font-semibold cursor-not-allowed"
+                    />
+                  ) : (
+                    <select
+                      value={formData.mine_id}
+                      onChange={(e) => setFormData({ ...formData, mine_id: e.target.value })}
+                      className="mt-1 w-full rounded-lg border border-[#D8E1ED] bg-white px-3 py-2 text-[#17233B] outline-none focus:border-[#F59E0B]"
+                    >
+                      {mines
+                        .filter((m) => m.status !== "Decommissioned" && m.status !== "Inactive")
+                        .map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name} ({m.code})
+                          </option>
+                        ))}
+                    </select>
+                  )}
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700">Inspector Name</label>
+                  <label className="block font-semibold text-[#14213D]">
+                    {isMineManager ? "Submitter / Manager Name" : "Inspector Name"}
+                  </label>
                   <input
                     type="text"
                     required
                     value={formData.inspector_name}
                     onChange={(e) => setFormData({ ...formData, inspector_name: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-amber-500"
+                    className="mt-1 w-full rounded-lg border border-[#D8E1ED] bg-white px-3 py-2 text-[#17233B] outline-none focus:border-[#F59E0B]"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700">Inspection Shift</label>
+                  <label className="block font-semibold text-[#14213D]">Inspection Shift</label>
                   <select
                     value={formData.shift}
                     onChange={(e) => setFormData({ ...formData, shift: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-amber-500"
+                    className="mt-1 w-full rounded-lg border border-[#D8E1ED] bg-white px-3 py-2 text-[#17233B] outline-none focus:border-[#F59E0B]"
                   >
                     <option value="Morning">Morning Shift (06:00 - 14:00)</option>
                     <option value="Afternoon">Afternoon Shift (14:00 - 22:00)</option>
@@ -332,11 +402,11 @@ export function InspectionsView({ inspections, mines, onRefresh }) {
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700">Statutory Audit Category</label>
+                <label className="block font-semibold text-[#14213D]">Statutory Audit Category</label>
                 <select
                   value={formData.category}
                   onChange={(e) => handleCategoryChange(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-amber-500"
+                  className="mt-1 w-full rounded-lg border border-[#D8E1ED] bg-white px-3 py-2 text-[#17233B] outline-none focus:border-[#F59E0B]"
                 >
                   <option value="Mine Safety &amp; Ventilation">Mine Safety &amp; Ventilation (DGMS)</option>
                   <option value="Air Quality &amp; Environment">Air Quality &amp; Environment (MoEFCC)</option>
@@ -345,11 +415,11 @@ export function InspectionsView({ inspections, mines, onRefresh }) {
               </div>
 
               {/* Dynamic Checklist Items */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4">
+              <div className="rounded-xl border border-[#D8E1ED] bg-[#EAF0F8]/50 p-4">
                 <div className="flex items-center justify-between">
-                  <h4 className="font-bold text-slate-900">Checklist Assessment Items</h4>
+                  <h4 className="font-bold text-[#14213D]">Checklist Assessment Items</h4>
                   <div className="flex items-center space-x-2">
-                    <span className="text-slate-500">Live Score:</span>
+                    <span className="text-[#64748B]">Live Score:</span>
                     <span
                       className={`rounded px-2 py-0.5 font-bold ${
                         calculateDynamicScore() >= 90
@@ -366,13 +436,13 @@ export function InspectionsView({ inspections, mines, onRefresh }) {
 
                 <div className="mt-3 space-y-3">
                   {checklist.map((item, idx) => (
-                    <div key={idx} className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+                    <div key={idx} className="rounded-lg border border-[#D8E1ED] bg-white p-3 space-y-2 shadow-2xs">
                       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                         <div className="flex items-center space-x-2">
-                          <span className="font-mono text-[11px] font-bold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
+                          <span className="font-mono text-[11px] font-bold text-amber-900 bg-[#FFF2D6] px-1.5 py-0.5 rounded border border-[#F59E0B]/30">
                             {item.rule_code}
                           </span>
-                          <span className="font-semibold text-slate-900">{item.item}</span>
+                          <span className="font-semibold text-[#14213D]">{item.item}</span>
                         </div>
 
                         {/* Status Radio options */}
@@ -415,7 +485,7 @@ export function InspectionsView({ inspections, mines, onRefresh }) {
                         placeholder="Inspector observations and telemetry evidence notes..."
                         value={item.notes}
                         onChange={(e) => handleChecklistNotesChange(idx, e.target.value)}
-                        className="w-full rounded border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 placeholder:text-slate-400 outline-none focus:border-amber-500"
+                        className="w-full rounded border border-[#D8E1ED] bg-white px-2.5 py-1.5 text-xs text-[#17233B] placeholder:text-[#64748B] outline-none focus:border-[#F59E0B]"
                       />
                     </div>
                   ))}
@@ -423,54 +493,58 @@ export function InspectionsView({ inspections, mines, onRefresh }) {
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700">Executive Audit Summary</label>
+                <label className="block font-semibold text-[#14213D]">Executive Audit Summary</label>
                 <textarea
                   rows="2"
                   placeholder="Summary of statutory findings during the shift inspection..."
                   value={formData.summary}
                   onChange={(e) => setFormData({ ...formData, summary: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-amber-500"
+                  className="mt-1 w-full rounded-lg border border-[#D8E1ED] bg-white px-3 py-2 text-[#17233B] outline-none focus:border-[#F59E0B]"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700">Directives &amp; Corrective Actions</label>
+                <label className="block font-semibold text-[#14213D]">Directives &amp; Corrective Actions</label>
                 <textarea
                   rows="2"
                   placeholder="Immediate recommendations and action requirements for mine management..."
                   value={formData.recommendations}
                   onChange={(e) => setFormData({ ...formData, recommendations: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-amber-500"
+                  className="mt-1 w-full rounded-lg border border-[#D8E1ED] bg-white px-3 py-2 text-[#17233B] outline-none focus:border-[#F59E0B]"
                 />
               </div>
 
-              <div className="flex items-center space-x-2 rounded-lg bg-amber-50/70 p-3 border border-amber-200">
+              <div className="flex items-center space-x-2 rounded-lg bg-[#FFF2D6] p-3 border border-[#F59E0B]/30">
                 <input
                   type="checkbox"
                   id="auto_violations"
                   checked={formData.auto_create_violations}
                   onChange={(e) => setFormData({ ...formData, auto_create_violations: e.target.checked })}
-                  className="rounded text-amber-600 focus:ring-amber-500"
+                  className="rounded text-amber-600 focus:ring-[#F59E0B]"
                 />
                 <label htmlFor="auto_violations" className="font-semibold text-amber-900 cursor-pointer">
                   Automatically create active Violations &amp; CAPA items for failed (non-compliant) checklist findings
                 </label>
               </div>
 
-              <div className="mt-5 flex justify-end space-x-2 border-t border-slate-100 pt-4">
+              <div className="mt-5 flex justify-end space-x-2 border-t border-[#D8E1ED] pt-4">
                 <button
                   type="button"
                   onClick={() => setIsConductModalOpen(false)}
-                  className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  className="rounded-lg border border-[#D8E1ED] px-4 py-2 text-xs font-semibold text-[#14213D] hover:bg-[#EAF0F8] cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="rounded-lg bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50 cursor-pointer"
+                  className="rounded-lg bg-[#F59E0B] px-4 py-2 text-xs font-bold text-[#14213D] hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
                 >
-                  {isSubmitting ? "Submitting Audit..." : "Submit Inspection Report"}
+                  {isSubmitting
+                    ? "Submitting..."
+                    : isMineManager
+                    ? "Submit Test Results"
+                    : "Submit Inspection Report"}
                 </button>
               </div>
             </form>
@@ -480,30 +554,30 @@ export function InspectionsView({ inspections, mines, onRefresh }) {
 
       {/* Inspection Detail Modal */}
       {selectedInspection && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
-            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#14213D]/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-2xl border border-[#D8E1ED] max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between border-b border-[#D8E1ED] pb-3">
               <div>
-                <span className="font-mono text-xs font-bold text-amber-600">
+                <span className="font-mono text-xs font-bold text-[#1E3A5F]">
                   {selectedInspection.inspection_number}
                 </span>
-                <h3 className="mt-1 text-lg font-bold text-slate-900">
+                <h3 className="mt-1 text-lg font-bold text-[#14213D]">
                   {selectedInspection.category} Audit Report
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Mine: <strong>{selectedInspection.mine_name}</strong> • Inspector: {selectedInspection.inspector_name} • Date: {selectedInspection.inspection_date}
+                <p className="text-xs text-[#64748B]">
+                  Mine: <strong className="text-[#17233B]">{selectedInspection.mine_name}</strong> • Inspector: {selectedInspection.inspector_name} • Date: {selectedInspection.inspection_date}
                 </p>
               </div>
-              <button onClick={() => setSelectedInspection(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+              <button onClick={() => setSelectedInspection(null)} className="text-[#64748B] hover:text-[#14213D] cursor-pointer">
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             <div className="mt-4 space-y-4 text-xs">
-              <div className="flex items-center justify-between rounded-lg bg-slate-50 p-4 border border-slate-200">
+              <div className="flex items-center justify-between rounded-lg bg-[#EAF0F8] p-4 border border-[#D8E1ED]">
                 <div>
-                  <span className="text-slate-500 block">Overall Compliance Rating</span>
-                  <span className="text-xs text-slate-400">{selectedInspection.shift} Shift Assessment</span>
+                  <span className="text-[#64748B] block font-medium">Overall Compliance Rating</span>
+                  <span className="text-xs text-[#64748B]">{selectedInspection.shift} Shift Assessment</span>
                 </div>
                 <div
                   className={`rounded-lg px-3 py-1 text-lg font-bold ${
@@ -520,26 +594,26 @@ export function InspectionsView({ inspections, mines, onRefresh }) {
 
               {selectedInspection.summary && (
                 <div>
-                  <h4 className="font-bold text-slate-900">Executive Summary</h4>
-                  <p className="mt-1 text-slate-700 leading-relaxed">{selectedInspection.summary}</p>
+                  <h4 className="font-bold text-[#14213D]">Executive Summary</h4>
+                  <p className="mt-1 text-[#17233B] leading-relaxed">{selectedInspection.summary}</p>
                 </div>
               )}
 
               {/* Findings */}
               {Array.isArray(selectedInspection.findings) && selectedInspection.findings.length > 0 && (
                 <div>
-                  <h4 className="font-bold text-slate-900">Checklist Findings &amp; Telemetry Details</h4>
+                  <h4 className="font-bold text-[#14213D]">Checklist Findings &amp; Telemetry Details</h4>
                   <div className="mt-2 space-y-2">
                     {selectedInspection.findings.map((f, i) => (
-                      <div key={i} className="rounded-lg border border-slate-200 p-3 bg-slate-50/50">
+                      <div key={i} className="rounded-lg border border-[#D8E1ED] p-3 bg-[#EAF0F8]/40">
                         <div className="flex items-center justify-between">
                           <div className="flex items-center space-x-1.5">
                             {f.rule_code && (
-                              <span className="font-mono text-[10px] bg-slate-200 text-slate-800 px-1 py-0.5 rounded font-bold">
+                              <span className="font-mono text-[10px] bg-white border border-[#D8E1ED] text-[#1E3A5F] px-1.5 py-0.5 rounded font-bold">
                                 {f.rule_code}
                               </span>
                             )}
-                            <span className="font-semibold text-slate-900">{f.item}</span>
+                            <span className="font-semibold text-[#14213D]">{f.item}</span>
                           </div>
                           <span
                             className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
@@ -553,7 +627,7 @@ export function InspectionsView({ inspections, mines, onRefresh }) {
                             {f.status.replace("_", " ")}
                           </span>
                         </div>
-                        {f.notes && <p className="mt-1.5 text-slate-600 text-[11px]">{f.notes}</p>}
+                        {f.notes && <p className="mt-1.5 text-[#64748B] text-[11px]">{f.notes}</p>}
                       </div>
                     ))}
                   </div>
@@ -561,9 +635,36 @@ export function InspectionsView({ inspections, mines, onRefresh }) {
               )}
 
               {selectedInspection.recommendations && (
-                <div className="rounded-lg bg-amber-50 p-3 border border-amber-200">
+                <div className="rounded-lg bg-[#FFF2D6] p-3 border border-[#F59E0B]/30">
                   <h4 className="font-bold text-amber-900">Statutory Recommendations</h4>
-                  <p className="mt-1 text-amber-800 leading-relaxed">{selectedInspection.recommendations}</p>
+                  <p className="mt-1 text-amber-950 leading-relaxed">{selectedInspection.recommendations}</p>
+                </div>
+              )}
+
+              {/* Inspector Verification Action */}
+              {isInspector && (
+                <div className="rounded-xl bg-[#EAF0F8] border border-[#D8E1ED] p-3.5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                  <div>
+                    <span className="font-bold text-[#14213D] block text-xs">
+                      DGMS Statutory Verification &amp; Endorsement
+                    </span>
+                    <span className="text-[11px] text-[#64748B] mt-0.5 block">
+                      Inspectors can endorse and verify field audit scores and statutory compliance checklist entries.
+                    </span>
+                  </div>
+                  {verificationFeedback === selectedInspection.id ? (
+                    <span className="rounded bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800 border border-emerald-300">
+                      ✓ Verified &amp; Endorsed
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setVerificationFeedback(selectedInspection.id)}
+                      className="rounded-lg bg-[#14213D] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#1E3A5F] transition shadow-xs cursor-pointer whitespace-nowrap"
+                    >
+                      Verify &amp; Endorse Results
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -571,7 +672,7 @@ export function InspectionsView({ inspections, mines, onRefresh }) {
             <div className="mt-6 flex justify-end">
               <button
                 onClick={() => setSelectedInspection(null)}
-                className="rounded-lg bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-900 cursor-pointer"
+                className="rounded-lg border border-[#D8E1ED] bg-white px-4 py-2 text-xs font-semibold text-[#14213D] hover:bg-[#EAF0F8] cursor-pointer transition"
               >
                 Close Report
               </button>

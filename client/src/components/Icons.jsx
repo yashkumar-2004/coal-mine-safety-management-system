@@ -88,6 +88,10 @@ export const ChevronDown = createSvgIcon(
   <path d="m6 9 6 6 6-6" />
 );
 
+export const ChevronRight = createSvgIcon(
+  <path d="m9 18 6-6-6-6" />
+);
+
 export const ClipboardCheck = createSvgIcon(
   <>
     <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
@@ -316,6 +320,15 @@ export const UserCheck = createSvgIcon(
   </>
 );
 
+export const Users = createSvgIcon(
+  <>
+    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+    <circle cx="9" cy="7" r="4" />
+    <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+  </>
+);
+
 export const Wind = createSvgIcon(
   <>
     <path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2" />
@@ -343,6 +356,74 @@ export const XCircle = createSvgIcon(
   </>
 );
 
+export const IdCard = createSvgIcon(
+  <>
+    <rect width="18" height="14" x="3" y="5" rx="2" />
+    <path d="M7 15h4" />
+    <path d="M15 15h2" />
+    <circle cx="9" cy="10" r="2" />
+  </>
+);
+
 export const Zap = createSvgIcon(
   <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
 );
+
+export const Edit = createSvgIcon(
+  <>
+    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+  </>
+);
+
+export const RotateCcw = createSvgIcon(
+  <>
+    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+    <path d="M3 3v5h5" />
+  </>
+);
+
+export const Ban = createSvgIcon(
+  <>
+    <circle cx="12" cy="12" r="10" />
+    <line x1="4.93" x2="19.07" y1="4.93" y2="19.07" />
+  </>
+);
+
+export const Power = createSvgIcon(
+  <>
+    <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
+    <line x1="12" x2="12" y1="2" y2="12" />
+  </>
+);
+
+export const TrendingUp = createSvgIcon(
+  <>
+    <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
+    <polyline points="17 6 23 6 23 12" />
+  </>
+);
+
+export const TrendingDown = createSvgIcon(
+  <>
+    <polyline points="23 18 13.5 8.5 8.5 13.5 1 6" />
+    <polyline points="17 18 23 18 23 12" />
+  </>
+);
+
+export const Info = createSvgIcon(
+  <>
+    <circle cx="12" cy="12" r="10" />
+    <line x1="12" y1="16" x2="12" y2="12" />
+    <line x1="12" y1="8" x2="12.01" y2="8" />
+  </>
+);
+
+export const ArrowDownRight = createSvgIcon(
+  <>
+    <line x1="7" y1="7" x2="17" y2="17" />
+    <polyline points="17 7 17 17 7 17" />
+  </>
+);
+
+

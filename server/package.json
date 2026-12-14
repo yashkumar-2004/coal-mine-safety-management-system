@@ -7,7 +7,13 @@
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
     "db:init": "node src/db/migrate.js",
-    "db:seed": "node src/db/migrate.js"
+    "db:seed": "node src/db/migrate.js",
+    "test": "node test_auth_suite.js && node test_mine_lifecycle.js && node test_risk_intelligence.js && node test_coordinates_flow.js && node test_explain_risk_flow.js",
+    "test:risk": "node test_risk_intelligence.js",
+    "test:explain": "node test_explain_risk_flow.js",
+    "test:lifecycle": "node test_mine_lifecycle.js",
+    "test:coordinates": "node test_coordinates_flow.js"
+
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

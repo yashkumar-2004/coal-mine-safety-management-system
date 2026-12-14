@@ -1,10 +1,11 @@
 import { Router } from "express";
 import { pool } from "../db/pool.js";
+import { authenticateUser, authorizeRole } from "../middleware/auth.js";
 
 export const regulationsRouter = Router();
 
 // GET all compliance regulations with optional search & filter
-regulationsRouter.get("/", async (req, res) => {
+regulationsRouter.get("/", authenticateUser, async (req, res) => {
   try {
     const { search, category, governing_body, severity_level } = req.query;
 
@@ -42,7 +43,7 @@ regulationsRouter.get("/", async (req, res) => {
 });
 
 // GET single regulation by ID
-regulationsRouter.get("/:id", async (req, res) => {
+regulationsRouter.get("/:id", authenticateUser, async (req, res) => {
   try {
     const { id } = req.params;
     const result = await pool.query("SELECT * FROM compliance_regulations WHERE id = $1", [id]);
@@ -58,8 +59,8 @@ regulationsRouter.get("/:id", async (req, res) => {
   }
 });
 
-// POST create regulation
-regulationsRouter.post("/", async (req, res) => {
+// POST create regulation (Admin only)
+regulationsRouter.post("/", authenticateUser, authorizeRole("ADMIN"), async (req, res) => {
   try {
     const {
       code,
@@ -106,8 +107,8 @@ regulationsRouter.post("/", async (req, res) => {
   }
 });
 
-// PUT update regulation
-regulationsRouter.put("/:id", async (req, res) => {
+// PUT update regulation (Admin only)
+regulationsRouter.put("/:id", authenticateUser, authorizeRole("ADMIN"), async (req, res) => {
   try {
     const { id } = req.params;
     const {

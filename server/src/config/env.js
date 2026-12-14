@@ -14,10 +14,21 @@ function required(name) {
   return value;
 }
 
+function getJwtSecret() {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.trim() === "") {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("Missing required environment variable: JWT_SECRET in production");
+    }
+    return "coal-mine-compliance-secret-key-2026";
+  }
+  return secret;
+}
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? "development",
   port: Number(process.env.PORT ?? 4000),
   databaseUrl: required("DATABASE_URL"),
   corsOrigin: process.env.CORS_ORIGIN ?? "http://localhost:5173",
-  jwtSecret: process.env.JWT_SECRET ?? "coal-mine-compliance-secret-key-2026",
+  jwtSecret: getJwtSecret(),
 };
